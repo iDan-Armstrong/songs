@@ -155,8 +155,7 @@
 
     const wanted = location.hash.slice(1);
     const idx = tracks.findIndex(t => t.slug === wanted);
-    if (idx >= 0) play(idx, false);
-    else if (tracks.length === 1) play(0, false);
+    play(idx >= 0 ? idx : 0, false);
   }
 
   function setTracks(files) {
