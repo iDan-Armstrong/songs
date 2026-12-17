@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Songs by Dan Armstrong</title>
+<meta name="description" content="Original songs by Dan Armstrong. Click to play, share a link to any track.">
+<style>
+  :root {
+    --bg: #12151a; --panel: #1b2027; --panel2: #222932; --text: #e8ecf1;
+    --muted: #8b95a3; --accent: #e0a64b; --accent2: #f3c47a; --line: #2c343f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 32px 18px 60px; }
+  header h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: .3px; }
+  header p { margin: 0 0 24px; color: var(--muted); }
+  .now {
+    background: linear-gradient(135deg, var(--panel2), var(--panel));
+    border: 1px solid var(--line); border-radius: 14px; padding: 18px;
+    position: sticky; top: 10px; z-index: 2; margin-bottom: 18px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  }
+  .now .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--accent); }
+  .now .title { font-size: 20px; font-weight: 600; margin: 2px 0 12px; min-height: 30px; }
+  audio { width: 100%; }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .track {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px;
+    background: var(--panel); cursor: pointer; transition: background .15s, border-color .15s;
+  }
+  .track:hover { background: var(--panel2); }
+  .track.playing { border-color: var(--accent); background: var(--panel2); }
+  .track .num { width: 26px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .track.playing .num { color: var(--accent); }
+  .track .name { flex: 1; font-weight: 500; }
+  .track button, .track a {
+    background: transparent; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer; text-decoration: none;
+  }
+  .track button:hover, .track a:hover { color: var(--accent2); border-color: var(--accent); }
+  .msg { color: var(--muted); padding: 12px 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    background: var(--accent); color: #1a1a1a; padding: 8px 16px; border-radius: 8px;
+    font-weight: 600; opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+  footer { margin-top: 30px; color: var(--muted); font-size: 13px; text-align: center; }
+  @media (max-width: 520px) { .track a { display: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Songs by Dan Armstrong</h1>
+    <p>Pick a track to play. Use "Share" to copy a link straight to that song.</p>
+  </header>
+
+  <section class="now">
+    <div class="label">Now playing</div>
+    <div class="title" id="nowTitle">Choose a song below</div>
+    <audio id="player" controls preload="none"></audio>
+  </section>
+
+  <ul class="list" id="list"><li class="msg">Loading songs...</li></ul>
+
+  <footer>All songs &copy; Dan Armstrong. Please share the link, not the file.</footer>
+</div>
+<div class="toast" id="toast">Link copied</div>
+
+<script>
+// Songs are read straight from the repo's audio/ folder through the GitHub API,
+// so adding a song only means adding an MP3 to audio/ and pushing.
+// songs.json is an optional fallback list if the API is unavailable.
+(function () {
+  const FALLBACK_OWNER = "iDan-Armstrong";
+  const FALLBACK_REPO = "songs";
+
+  const host = location.hostname;
+  let owner = FALLBACK_OWNER, repo = FALLBACK_REPO;
+  if (host.endsWith(".github.io")) {
+    owner = host.split(".")[0];
+    const first = location.pathname.split("/").filter(Boolean)[0];
+    repo = first || (owner + ".github.io");
+  }
+
+  const player = document.getElementById("player");
+  const list = document.getElementById("list");
+  const nowTitle = document.getElementById("nowTitle");
+  const toast = document.getElementById("toast");
+  let tracks = [];
+  let current = -1;
+
+  const slug = f => f.replace(/\.mp3$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const pretty = f => f.replace(/\.mp3$/i, "")
+    .replace(/[_]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .trim();
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add("show");
+    setTimeout(() => toast.classList.remove("show"), 1600);
+  }
+
+  function play(i, autoplay) {
+    current = i;
+    const t = tracks[i];
+    player.src = "audio/" + encodeURIComponent(t.file);
+    nowTitle.textContent = t.title;
+    document.title = t.title + " | Songs by Dan Armstrong";
+    document.querySelectorAll(".track").forEach((el, j) => el.classList.toggle("playing", j === i));
+    history.replaceState(null, "", "#" + t.slug);
+    if (autoplay) player.play().catch(() => {});
+  }
+
+  player.addEventListener("ended", () => {
+    if (current + 1 < tracks.length) play(current + 1, true);
+  });
+
+  function render() {
+    if (!tracks.length) {
+      list.innerHTML = '<li class="msg">No songs yet. Add MP3 files to the audio folder.</li>';
+      return;
+    }
+    list.innerHTML = "";
+    tracks.forEach((t, i) => {
+      const li = document.createElement("li");
+      li.className = "track";
+      const url = location.origin + location.pathname + "#" + t.slug;
+      li.innerHTML =
+        '<span class="num">' + (i + 1) + '</span>' +
+        '<span class="name"></span>' +
+        '<button type="button">Share</button>' +
+        '<a href="audio/' + encodeURIComponent(t.file) + '" target="_blank" rel="noopener">MP3</a>';
+      li.querySelector(".name").textContent = t.title;
+      li.addEventListener("click", e => {
+        if (e.target.closest("button, a")) return;
+        play(i, true);
+      });
+      li.querySelector("button").addEventListener("click", () => {
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(url).then(() => showToast("Link copied"), () => prompt("Copy this link:", url));
+        } else {
+          prompt("Copy this link:", url);
+        }
+      });
+      list.appendChild(li);
+    });
+
+    const wanted = location.hash.slice(1);
+    const idx = tracks.findIndex(t => t.slug === wanted);
+    if (idx >= 0) play(idx, false);
+    else if (tracks.length === 1) play(0, false);
+  }
+
+  function setTracks(files) {
+    tracks = files
+      .filter(f => /\.mp3$/i.test(f.name || f))
+      .map(f => {
+        const file = f.name || f.file || f;
+        return { file, title: f.title || pretty(file), slug: slug(file) };
+      })
+      .sort((a, b) => a.title.localeCompare(b.title));
+    render();
+  }
+
+  fetch("https://api.github.com/repos/" + owner + "/" + repo + "/contents/audio")
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(setTracks)
+    .catch(() =>
+      fetch("songs.json")
+        .then(r => r.json())
+        .then(setTracks)
+        .catch(() => { list.innerHTML = '<li class="msg">Could not load the song list. Try again in a minute.</li>'; })
+    );
+})();
+</script>
+</body>
+</html>
